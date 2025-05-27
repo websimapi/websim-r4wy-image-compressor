@@ -127,7 +127,7 @@ class ImageCompressor {
         document.getElementById('targetSizeGroup').style.display = 'none';
         document.getElementById('dimensionsGroup').style.display = 'none';
 
-        // Show relevant group
+        // Show relevant group based on mode
         switch (mode) {
             case 'quality':
                 document.getElementById('qualityGroup').style.display = 'block';
@@ -141,8 +141,24 @@ class ImageCompressor {
         }
 
         // Show PNG compression options only when PNG is selected as output format
-        document.getElementById('pngCompressionGroup').style.display = 
-            (outputFormat === 'png') ? 'block' : 'none';
+        const pngGroup = document.getElementById('pngCompressionGroup');
+        if (outputFormat === 'png') {
+            pngGroup.style.display = 'block';
+        } else {
+            pngGroup.style.display = 'none';
+        }
+
+        // Show transparency option for formats that support it
+        const transparencyGroup = document.getElementById('transparencyGroup');
+        if (outputFormat === 'png' || outputFormat === 'webp' || outputFormat === 'original') {
+            transparencyGroup.style.display = 'block';
+        } else {
+            transparencyGroup.style.display = 'none';
+            // Auto-disable transparency for JPEG
+            if (outputFormat === 'jpeg') {
+                document.getElementById('preserveTransparency').checked = false;
+            }
+        }
             
         // Update settings after display changes
         this.updateSettings();
@@ -231,7 +247,12 @@ class ImageCompressor {
         return formatMap[this.settings.outputFormat] || originalType;
     }
 
-    getCompressionQuality(image) {
+    getCompressionQuality(image, outputFormat) {
+        // For PNG lossless, don't use quality
+        if (outputFormat === 'image/png' && this.settings.pngCompression === 'lossless') {
+            return 1.0;
+        }
+        
         if (this.settings.mode === 'quality') {
             return this.settings.quality;
         } else if (this.settings.mode === 'size') {
@@ -246,16 +267,31 @@ class ImageCompressor {
             // Calculate compression ratio needed
             const compressionRatio = targetSizeKB / originalSizeKB;
             
-            // Estimate quality based on compression ratio with better curve
+            // Estimate quality based on compression ratio and format
             let quality;
-            if (compressionRatio > 0.8) {
-                quality = 0.9;
-            } else if (compressionRatio > 0.5) {
-                quality = 0.7 + (compressionRatio - 0.5) * 0.6;
-            } else if (compressionRatio > 0.2) {
-                quality = 0.4 + (compressionRatio - 0.2) * 1.0;
+            if (outputFormat === 'image/webp') {
+                // WebP is more efficient, can use higher quality for same size
+                if (compressionRatio > 0.7) {
+                    quality = 0.9;
+                } else if (compressionRatio > 0.4) {
+                    quality = 0.6 + (compressionRatio - 0.4) * 1.0;
+                } else {
+                    quality = 0.3 + compressionRatio * 0.75;
+                }
+            } else if (outputFormat === 'image/jpeg') {
+                // JPEG standard quality curve
+                if (compressionRatio > 0.8) {
+                    quality = 0.9;
+                } else if (compressionRatio > 0.5) {
+                    quality = 0.7 + (compressionRatio - 0.5) * 0.6;
+                } else if (compressionRatio > 0.2) {
+                    quality = 0.4 + (compressionRatio - 0.2) * 1.0;
+                } else {
+                    quality = 0.1 + compressionRatio * 1.5;
+                }
             } else {
-                quality = 0.1 + compressionRatio * 1.5;
+                // PNG or other formats
+                quality = Math.max(0.3, compressionRatio * 1.2);
             }
             
             return Math.max(0.1, Math.min(0.95, quality));
@@ -277,41 +313,23 @@ class ImageCompressor {
                     canvas.width = width;
                     canvas.height = height;
                     
-                    // Handle transparency for PNG images
-                    if (this.settings.preserveTransparency && (image.type === 'image/png' || this.getOutputFormat(image.type) === 'image/png')) {
+                    const outputFormat = this.getOutputFormat(image.type);
+                    const hasTransparency = this.hasImageTransparency(image.type);
+                    
+                    // Handle transparency based on output format and settings
+                    if (this.shouldPreserveTransparency(outputFormat, hasTransparency)) {
                         ctx.clearRect(0, 0, width, height);
+                    } else {
+                        // Fill with white background for formats that don't support transparency
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, width, height);
                     }
                     
                     ctx.drawImage(img, 0, 0, width, height);
                     
-                    let outputFormat = this.getOutputFormat(image.type);
-                    let quality = this.getCompressionQuality(image);
+                    // Handle compression based on output format
+                    this.handleFormatSpecificCompression(canvas, outputFormat, image, width, height, resolve, reject);
                     
-                    // Handle PNG compression settings
-                    if (outputFormat === 'image/png') {
-                        if (this.settings.pngCompression === 'lossless') {
-                            // For lossless PNG, don't use quality parameter
-                            canvas.toBlob((blob) => {
-                                this.handleCompressedBlob(blob, image, outputFormat, width, height, 100, resolve, reject);
-                            }, outputFormat);
-                            return;
-                        } else {
-                            // For lossy PNG compression, convert to WebP then back to PNG if needed
-                            // or use JPEG-like compression
-                            if (!this.settings.preserveTransparency) {
-                                outputFormat = 'image/jpeg';
-                            }
-                        }
-                    }
-                    
-                    // For target size mode, iteratively compress
-                    if (this.settings.mode === 'size') {
-                        this.compressToTargetSize(canvas, outputFormat, image, width, height, resolve, reject);
-                    } else {
-                        canvas.toBlob((blob) => {
-                            this.handleCompressedBlob(blob, image, outputFormat, width, height, Math.round(quality * 100), resolve, reject);
-                        }, outputFormat, quality);
-                    }
                 } catch (error) {
                     reject(error);
                 }
@@ -322,33 +340,226 @@ class ImageCompressor {
         });
     }
 
+    hasImageTransparency(imageType) {
+        return imageType === 'image/png' || imageType === 'image/webp' || imageType === 'image/gif';
+    }
+
+    shouldPreserveTransparency(outputFormat, hasTransparency) {
+        if (!hasTransparency || !this.settings.preserveTransparency) {
+            return false;
+        }
+        
+        // Only these formats support transparency
+        return outputFormat === 'image/png' || outputFormat === 'image/webp';
+    }
+
+    handleFormatSpecificCompression(canvas, outputFormat, image, width, height, resolve, reject) {
+        switch (outputFormat) {
+            case 'image/png':
+                this.compressPNG(canvas, image, width, height, resolve, reject);
+                break;
+            case 'image/jpeg':
+                this.compressJPEG(canvas, image, width, height, resolve, reject);
+                break;
+            case 'image/webp':
+                this.compressWebP(canvas, image, width, height, resolve, reject);
+                break;
+            default:
+                // Fallback to WebP for unknown formats
+                this.compressWebP(canvas, image, width, height, resolve, reject);
+                break;
+        }
+    }
+
+    compressPNG(canvas, image, width, height, resolve, reject) {
+        if (this.settings.pngCompression === 'lossless') {
+            // True lossless PNG compression
+            canvas.toBlob((blob) => {
+                this.handleCompressedBlob(blob, image, 'image/png', width, height, 100, resolve, reject);
+            }, 'image/png');
+        } else {
+            // Lossy PNG compression (convert to WebP then back, or use quality-based approach)
+            if (this.settings.mode === 'size') {
+                this.compressToTargetSize(canvas, 'image/png', image, width, height, resolve, reject);
+            } else {
+                const quality = this.getCompressionQuality(image, 'image/png');
+                
+                // For lossy PNG, we'll use a technique of reducing colors or converting via WebP
+                if (this.shouldPreserveTransparency('image/png', true)) {
+                    // Use WebP as intermediate for lossy compression with transparency
+                    canvas.toBlob((webpBlob) => {
+                        if (!webpBlob) {
+                            // Fallback to lossless PNG
+                            canvas.toBlob((pngBlob) => {
+                                this.handleCompressedBlob(pngBlob, image, 'image/png', width, height, Math.round(quality * 100), resolve, reject);
+                            }, 'image/png');
+                            return;
+                        }
+                        
+                        // Convert WebP back to PNG (this gives us lossy PNG with transparency)
+                        const img = new Image();
+                        img.onload = () => {
+                            const tempCanvas = document.createElement('canvas');
+                            const tempCtx = tempCanvas.getContext('2d');
+                            tempCanvas.width = width;
+                            tempCanvas.height = height;
+                            tempCtx.clearRect(0, 0, width, height);
+                            tempCtx.drawImage(img, 0, 0);
+                            
+                            tempCanvas.toBlob((finalBlob) => {
+                                this.handleCompressedBlob(finalBlob, image, 'image/png', width, height, Math.round(quality * 100), resolve, reject);
+                            }, 'image/png');
+                        };
+                        img.src = URL.createObjectURL(webpBlob);
+                    }, 'image/webp', quality);
+                } else {
+                    // No transparency needed, can use JPEG quality then convert to PNG
+                    canvas.toBlob((jpegBlob) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const tempCanvas = document.createElement('canvas');
+                            const tempCtx = tempCanvas.getContext('2d');
+                            tempCanvas.width = width;
+                            tempCanvas.height = height;
+                            tempCtx.fillStyle = '#ffffff';
+                            tempCtx.fillRect(0, 0, width, height);
+                            tempCtx.drawImage(img, 0, 0);
+                            
+                            tempCanvas.toBlob((finalBlob) => {
+                                this.handleCompressedBlob(finalBlob, image, 'image/png', width, height, Math.round(quality * 100), resolve, reject);
+                            }, 'image/png');
+                        };
+                        img.src = URL.createObjectURL(jpegBlob);
+                    }, 'image/jpeg', quality);
+                }
+            }
+        }
+    }
+
+    compressJPEG(canvas, image, width, height, resolve, reject) {
+        if (this.settings.mode === 'size') {
+            this.compressToTargetSize(canvas, 'image/jpeg', image, width, height, resolve, reject);
+        } else {
+            const quality = this.getCompressionQuality(image, 'image/jpeg');
+            canvas.toBlob((blob) => {
+                this.handleCompressedBlob(blob, image, 'image/jpeg', width, height, Math.round(quality * 100), resolve, reject);
+            }, 'image/jpeg', quality);
+        }
+    }
+
+    compressWebP(canvas, image, width, height, resolve, reject) {
+        if (this.settings.mode === 'size') {
+            this.compressToTargetSize(canvas, 'image/webp', image, width, height, resolve, reject);
+        } else {
+            const quality = this.getCompressionQuality(image, 'image/webp');
+            canvas.toBlob((blob) => {
+                this.handleCompressedBlob(blob, image, 'image/webp', width, height, Math.round(quality * 100), resolve, reject);
+            }, 'image/webp', quality);
+        }
+    }
+
     async compressToTargetSize(canvas, outputFormat, image, width, height, resolve, reject) {
         const targetSize = this.settings.targetSize * 1024; // Convert KB to bytes
         let quality = 0.9;
         let attempts = 0;
-        const maxAttempts = 8;
+        const maxAttempts = 10;
+        let lastBlob = null;
+        
+        // Different starting strategies for different formats
+        if (outputFormat === 'image/webp') {
+            quality = 0.85; // WebP can start higher
+        } else if (outputFormat === 'image/png' && this.settings.pngCompression === 'lossless') {
+            // For lossless PNG, we can't use quality, so we'll try dimension reduction instead
+            this.compressPNGToTargetSize(canvas, image, width, height, targetSize, resolve, reject);
+            return;
+        }
         
         const tryCompress = (q) => {
             canvas.toBlob((blob) => {
                 if (!blob) {
-                    reject(new Error('Failed to compress image'));
+                    if (lastBlob) {
+                        this.handleCompressedBlob(lastBlob, image, outputFormat, width, height, Math.round(q * 100), resolve, reject);
+                    } else {
+                        reject(new Error('Failed to compress image'));
+                    }
                     return;
                 }
                 
+                lastBlob = blob;
                 attempts++;
                 
-                if (blob.size <= targetSize || attempts >= maxAttempts || q <= 0.1) {
+                if (blob.size <= targetSize || attempts >= maxAttempts || q <= 0.05) {
                     this.handleCompressedBlob(blob, image, outputFormat, width, height, Math.round(q * 100), resolve, reject);
                 } else {
-                    // Adjust quality based on size difference
+                    // Smarter quality adjustment based on format and current ratio
                     const ratio = targetSize / blob.size;
-                    quality = Math.max(0.1, q * Math.sqrt(ratio));
+                    let nextQuality;
+                    
+                    if (outputFormat === 'image/webp') {
+                        // WebP has better compression, more gradual adjustment
+                        nextQuality = q * Math.pow(ratio, 0.5);
+                    } else if (outputFormat === 'image/jpeg') {
+                        // JPEG quality has exponential effect
+                        nextQuality = q * Math.pow(ratio, 0.7);
+                    } else {
+                        // Default approach
+                        nextQuality = q * Math.sqrt(ratio);
+                    }
+                    
+                    nextQuality = Math.max(0.05, Math.min(0.95, nextQuality));
+                    
+                    // Prevent getting stuck in small adjustments
+                    if (Math.abs(nextQuality - q) < 0.02) {
+                        nextQuality = q - 0.05;
+                    }
+                    
+                    quality = nextQuality;
                     tryCompress(quality);
                 }
             }, outputFormat, q);
         };
         
         tryCompress(quality);
+    }
+
+    compressPNGToTargetSize(canvas, image, originalWidth, originalHeight, targetSize, resolve, reject) {
+        // For lossless PNG target size, we need to reduce dimensions
+        let scaleFactor = 1.0;
+        let attempts = 0;
+        const maxAttempts = 8;
+        
+        const tryResize = (scale) => {
+            const newWidth = Math.round(originalWidth * scale);
+            const newHeight = Math.round(originalHeight * scale);
+            
+            const tempCanvas = document.createElement('canvas');
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCanvas.width = newWidth;
+            tempCanvas.height = newHeight;
+            
+            tempCtx.clearRect(0, 0, newWidth, newHeight);
+            tempCtx.drawImage(canvas, 0, 0, originalWidth, originalHeight, 0, 0, newWidth, newHeight);
+            
+            tempCanvas.toBlob((blob) => {
+                if (!blob) {
+                    reject(new Error('Failed to compress PNG to target size'));
+                    return;
+                }
+                
+                attempts++;
+                
+                if (blob.size <= targetSize || attempts >= maxAttempts || scale <= 0.3) {
+                    this.handleCompressedBlob(blob, image, 'image/png', newWidth, newHeight, 100, resolve, reject);
+                } else {
+                    const ratio = targetSize / blob.size;
+                    scaleFactor = scale * Math.sqrt(ratio);
+                    scaleFactor = Math.max(0.3, Math.min(1.0, scaleFactor));
+                    tryResize(scaleFactor);
+                }
+            }, 'image/png');
+        };
+        
+        tryResize(scaleFactor);
     }
 
     handleCompressedBlob(blob, image, outputFormat, width, height, quality, resolve, reject) {

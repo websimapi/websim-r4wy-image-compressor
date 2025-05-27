@@ -471,6 +471,10 @@ body {
     margin-bottom: 0.25rem;
 }
 
+.compression-ratio.text-error {
+    color: var(--error-color) !important;
+}
+
 .compression-ratio {
     font-weight: 600;
     color: var(--success-color);
@@ -558,4 +562,3 @@ body {
 .text-error {
     color: var(--error-color);
 }
-
