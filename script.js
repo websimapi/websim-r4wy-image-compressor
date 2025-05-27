@@ -38,6 +38,7 @@ class ImageCompressor {
 
         // Settings events
         document.getElementById('compressionMode').addEventListener('change', this.updateSettingsDisplay.bind(this));
+        document.getElementById('outputFormat').addEventListener('change', this.updateSettingsDisplay.bind(this));
         document.getElementById('quality').addEventListener('input', this.updateQualityDisplay.bind(this));
         document.getElementById('resetSettings').addEventListener('click', this.resetSettings.bind(this));
         document.getElementById('processImages').addEventListener('click', this.processImages.bind(this));
@@ -142,6 +143,9 @@ class ImageCompressor {
         // Show PNG compression options only when PNG is selected as output format
         document.getElementById('pngCompressionGroup').style.display = 
             (outputFormat === 'png') ? 'block' : 'none';
+            
+        // Update settings after display changes
+        this.updateSettings();
     }
 
     updateQualityDisplay() {
