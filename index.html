@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Compressor - Privacy-First Browser Tool</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#667eea">
+    <meta name="description" content="Secure, privacy-first image compressor that works entirely in your browser">
+</head>
+<body>
+    <div class="app">
+        <header class="header">
+            <div class="container">
+                <h1 class="logo">
+                    <span class="icon">📸</span>
+                    ImageCompress Pro
+                </h1>
+                <p class="tagline">Privacy-first compression • No uploads • Works offline</p>
+            </div>
+        </header>
+
+        <main class="main">
+            <div class="container">
+                <!-- Upload Section -->
+                <section class="upload-section">
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-content">
+                            <div class="upload-icon">📁</div>
+                            <h2>Drop images here or click to select</h2>
+                            <p>Supports JPEG, PNG, WebP, GIF, SVG, BMP, TIFF</p>
+                            <button class="btn btn-primary" id="selectBtn">Select Images</button>
+                            <input type="file" id="fileInput" multiple accept="image/*" hidden>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Settings Panel -->
+                <section class="settings-panel" id="settingsPanel" style="display: none;">
+                    <div class="settings-header">
+                        <h3>Compression Settings</h3>
+                        <button class="btn btn-secondary" id="resetSettings">Reset</button>
+                    </div>
+                    
+                    <div class="settings-grid">
+                        <div class="setting-group">
+                            <label for="compressionMode">Mode</label>
+                            <select id="compressionMode">
+                                <option value="quality">Quality Based</option>
+                                <option value="size">Target Size</option>
+                                <option value="dimensions">Max Dimensions</option>
+                            </select>
+                        </div>
+
+                        <div class="setting-group" id="qualityGroup">
+                            <label for="quality">Quality: <span id="qualityValue">80%</span></label>
+                            <input type="range" id="quality" min="10" max="100" value="80">
+                        </div>
+
+                        <div class="setting-group" id="targetSizeGroup" style="display: none;">
+                            <label for="targetSize">Target Size (KB)</label>
+                            <input type="number" id="targetSize" min="10" max="10000" value="500">
+                        </div>
+
+                        <div class="setting-group" id="dimensionsGroup" style="display: none;">
+                            <label for="maxWidth">Max Width (px)</label>
+                            <input type="number" id="maxWidth" min="100" max="5000" value="1920">
+                            <label for="maxHeight">Max Height (px)</label>
+                            <input type="number" id="maxHeight" min="100" max="5000" value="1080">
+                        </div>
+
+                        <div class="setting-group">
+                            <label for="outputFormat">Output Format</label>
+                            <select id="outputFormat">
+                                <option value="original">Keep Original</option>
+                                <option value="jpeg">JPEG</option>
+                                <option value="png">PNG</option>
+                                <option value="webp">WebP</option>
+                            </select>
+                        </div>
+
+                        <div class="setting-group">
+                            <label>
+                                <input type="checkbox" id="maintainAspect" checked>
+                                Maintain Aspect Ratio
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="settings-actions">
+                        <button class="btn btn-primary" id="processImages">Process Images</button>
+                        <button class="btn btn-secondary" id="downloadAll" style="display: none;">Download All as ZIP</button>
+                    </div>
+                </section>
+
+                <!-- Progress Section -->
+                <section class="progress-section" id="progressSection" style="display: none;">
+                    <div class="progress-header">
+                        <h3>Processing Images...</h3>
+                        <span id="progressText">0 / 0</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                </section>
+
+                <!-- Results Section -->
+                <section class="results-section" id="resultsSection" style="display: none;">
+                    <div class="results-header">
+                        <h3>Compression Results</h3>
+                        <div class="results-stats" id="resultsStats"></div>
+                    </div>
+                    <div class="results-grid" id="resultsGrid"></div>
+                </section>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <div class="container">
+                <p>All processing happens in your browser. No images are uploaded to any server.</p>
+                <div class="features">
+                    <span>🔒 Private</span>
+                    <span>📱 Works Offline</span>
+                    <span>🚀 Fast</span>
+                    <span>💯 Free</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="script.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
