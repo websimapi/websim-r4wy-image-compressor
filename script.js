@@ -139,9 +139,9 @@ class ImageCompressor {
                 break;
         }
 
-        // Show PNG compression options when PNG is selected
+        // Show PNG compression options only when PNG is selected as output format
         document.getElementById('pngCompressionGroup').style.display = 
-            (outputFormat === 'png' || (outputFormat === 'original' && mode === 'quality')) ? 'block' : 'none';
+            (outputFormat === 'png') ? 'block' : 'none';
     }
 
     updateQualityDisplay() {
@@ -418,12 +418,13 @@ class ImageCompressor {
             return sum + (img.compressed ? img.compressed.size : img.size);
         }, 0);
         const compressionRatio = ((totalOriginalSize - totalCompressedSize) / totalOriginalSize * 100).toFixed(1);
+        const compressionClass = compressionRatio >= 0 ? 'compression-ratio' : 'compression-ratio text-error';
 
         resultsStats.innerHTML = `
             <span>Total Images: ${this.processedImages.length}</span>
             <span>Original Size: ${this.formatFileSize(totalOriginalSize)}</span>
             <span>Compressed Size: ${this.formatFileSize(totalCompressedSize)}</span>
-            <span class="compression-ratio">Space Saved: ${compressionRatio}%</span>
+            <span class="${compressionClass}">Space Saved: ${compressionRatio}%</span>
         `;
 
         // Generate result items
@@ -445,6 +446,7 @@ class ImageCompressor {
         const compressionRatio = image.compressed 
             ? ((image.size - image.compressed.size) / image.size * 100).toFixed(1)
             : '0';
+        const compressionClass = compressionRatio >= 0 ? 'compression-ratio' : 'compression-ratio text-error';
 
         div.innerHTML = `
             <div class="result-preview">
@@ -462,7 +464,7 @@ class ImageCompressor {
                 <div class="result-stats">
                     <div><span>Original Size:</span><span>${this.formatFileSize(image.size)}</span></div>
                     <div><span>Compressed Size:</span><span>${image.compressed ? this.formatFileSize(image.compressed.size) : 'Error'}</span></div>
-                    <div><span>Compression:</span><span class="compression-ratio">${compressionRatio}%</span></div>
+                    <div><span>Compression:</span><span class="${compressionClass}">${compressionRatio}%</span></div>
                     ${image.compressed ? `<div><span>Quality:</span><span>${image.compressed.quality}%</span></div>` : ''}
                     ${image.compressed ? `<div><span>Dimensions:</span><span>${image.compressed.width}x${image.compressed.height}</span></div>` : ''}
                 </div>
