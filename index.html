@@ -80,6 +80,21 @@
                             </select>
                         </div>
 
+                        <div class="setting-group" id="transparencyGroup">
+                            <label>
+                                <input type="checkbox" id="preserveTransparency" checked>
+                                Preserve Transparency
+                            </label>
+                        </div>
+
+                        <div class="setting-group" id="pngCompressionGroup" style="display: none;">
+                            <label for="pngCompression">PNG Compression</label>
+                            <select id="pngCompression">
+                                <option value="lossless">Lossless (PNG)</option>
+                                <option value="lossy">Lossy (Better compression)</option>
+                            </select>
+                        </div>
+
                         <div class="setting-group">
                             <label>
                                 <input type="checkbox" id="maintainAspect" checked>

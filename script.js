@@ -9,7 +9,9 @@ class ImageCompressor {
             maxWidth: 1920,
             maxHeight: 1080,
             outputFormat: 'webp',
-            maintainAspect: true
+            maintainAspect: true,
+            preserveTransparency: true,
+            pngCompression: 'lossless'
         };
         
         this.init();
@@ -42,7 +44,7 @@ class ImageCompressor {
         document.getElementById('downloadAll').addEventListener('click', this.downloadAllAsZip.bind(this));
 
         // Settings change events
-        ['compressionMode', 'quality', 'targetSize', 'maxWidth', 'maxHeight', 'outputFormat', 'maintainAspect'].forEach(id => {
+        ['compressionMode', 'quality', 'targetSize', 'maxWidth', 'maxHeight', 'outputFormat', 'maintainAspect', 'preserveTransparency', 'pngCompression'].forEach(id => {
             const element = document.getElementById(id);
             if (element) {
                 element.addEventListener('change', this.updateSettings.bind(this));
@@ -117,6 +119,7 @@ class ImageCompressor {
 
     updateSettingsDisplay() {
         const mode = document.getElementById('compressionMode').value;
+        const outputFormat = document.getElementById('outputFormat').value;
         
         // Hide all mode-specific groups
         document.getElementById('qualityGroup').style.display = 'none';
@@ -135,6 +138,10 @@ class ImageCompressor {
                 document.getElementById('dimensionsGroup').style.display = 'block';
                 break;
         }
+
+        // Show PNG compression options when PNG is selected
+        document.getElementById('pngCompressionGroup').style.display = 
+            (outputFormat === 'png' || (outputFormat === 'original' && mode === 'quality')) ? 'block' : 'none';
     }
 
     updateQualityDisplay() {
@@ -150,7 +157,9 @@ class ImageCompressor {
             maxWidth: parseInt(document.getElementById('maxWidth').value),
             maxHeight: parseInt(document.getElementById('maxHeight').value),
             outputFormat: document.getElementById('outputFormat').value,
-            maintainAspect: document.getElementById('maintainAspect').checked
+            maintainAspect: document.getElementById('maintainAspect').checked,
+            preserveTransparency: document.getElementById('preserveTransparency').checked,
+            pngCompression: document.getElementById('pngCompression').value
         };
     }
 
@@ -162,6 +171,8 @@ class ImageCompressor {
         document.getElementById('maxHeight').value = 1080;
         document.getElementById('outputFormat').value = 'webp';
         document.getElementById('maintainAspect').checked = true;
+        document.getElementById('preserveTransparency').checked = true;
+        document.getElementById('pngCompression').value = 'lossless';
         
         this.updateQualityDisplay();
         this.updateSettingsDisplay();
@@ -220,11 +231,30 @@ class ImageCompressor {
         if (this.settings.mode === 'quality') {
             return this.settings.quality;
         } else if (this.settings.mode === 'size') {
-            // Estimate quality based on target size
+            // Improved algorithm for target size compression
             const targetSizeKB = this.settings.targetSize;
             const originalSizeKB = image.size / 1024;
-            const ratio = targetSizeKB / originalSizeKB;
-            return Math.max(0.1, Math.min(1, ratio * 0.8));
+            
+            if (targetSizeKB >= originalSizeKB) {
+                return 0.95; // High quality if target is larger than original
+            }
+            
+            // Calculate compression ratio needed
+            const compressionRatio = targetSizeKB / originalSizeKB;
+            
+            // Estimate quality based on compression ratio with better curve
+            let quality;
+            if (compressionRatio > 0.8) {
+                quality = 0.9;
+            } else if (compressionRatio > 0.5) {
+                quality = 0.7 + (compressionRatio - 0.5) * 0.6;
+            } else if (compressionRatio > 0.2) {
+                quality = 0.4 + (compressionRatio - 0.2) * 1.0;
+            } else {
+                quality = 0.1 + compressionRatio * 1.5;
+            }
+            
+            return Math.max(0.1, Math.min(0.95, quality));
         }
         
         return this.settings.quality;
@@ -243,37 +273,41 @@ class ImageCompressor {
                     canvas.width = width;
                     canvas.height = height;
                     
+                    // Handle transparency for PNG images
+                    if (this.settings.preserveTransparency && (image.type === 'image/png' || this.getOutputFormat(image.type) === 'image/png')) {
+                        ctx.clearRect(0, 0, width, height);
+                    }
+                    
                     ctx.drawImage(img, 0, 0, width, height);
                     
                     let outputFormat = this.getOutputFormat(image.type);
-                    const quality = this.getCompressionQuality(image);
+                    let quality = this.getCompressionQuality(image);
                     
-                    // For PNG files with quality compression, convert to WebP or JPEG for better compression
-                    if (image.type === 'image/png' && this.settings.mode === 'quality' && this.settings.outputFormat === 'original') {
-                        outputFormat = 'image/webp';
+                    // Handle PNG compression settings
+                    if (outputFormat === 'image/png') {
+                        if (this.settings.pngCompression === 'lossless') {
+                            // For lossless PNG, don't use quality parameter
+                            canvas.toBlob((blob) => {
+                                this.handleCompressedBlob(blob, image, outputFormat, width, height, 100, resolve, reject);
+                            }, outputFormat);
+                            return;
+                        } else {
+                            // For lossy PNG compression, convert to WebP then back to PNG if needed
+                            // or use JPEG-like compression
+                            if (!this.settings.preserveTransparency) {
+                                outputFormat = 'image/jpeg';
+                            }
+                        }
                     }
                     
-                    canvas.toBlob((blob) => {
-                        if (!blob) {
-                            reject(new Error('Failed to compress image'));
-                            return;
-                        }
-
-                        const compressed = {
-                            ...image,
-                            compressed: {
-                                blob,
-                                url: URL.createObjectURL(blob),
-                                size: blob.size,
-                                width,
-                                height,
-                                format: outputFormat,
-                                quality: Math.round(quality * 100)
-                            }
-                        };
-
-                        resolve(compressed);
-                    }, outputFormat, quality);
+                    // For target size mode, iteratively compress
+                    if (this.settings.mode === 'size') {
+                        this.compressToTargetSize(canvas, outputFormat, image, width, height, resolve, reject);
+                    } else {
+                        canvas.toBlob((blob) => {
+                            this.handleCompressedBlob(blob, image, outputFormat, width, height, Math.round(quality * 100), resolve, reject);
+                        }, outputFormat, quality);
+                    }
                 } catch (error) {
                     reject(error);
                 }
@@ -282,6 +316,57 @@ class ImageCompressor {
             img.onerror = () => reject(new Error('Failed to load image'));
             img.src = image.preview;
         });
+    }
+
+    async compressToTargetSize(canvas, outputFormat, image, width, height, resolve, reject) {
+        const targetSize = this.settings.targetSize * 1024; // Convert KB to bytes
+        let quality = 0.9;
+        let attempts = 0;
+        const maxAttempts = 8;
+        
+        const tryCompress = (q) => {
+            canvas.toBlob((blob) => {
+                if (!blob) {
+                    reject(new Error('Failed to compress image'));
+                    return;
+                }
+                
+                attempts++;
+                
+                if (blob.size <= targetSize || attempts >= maxAttempts || q <= 0.1) {
+                    this.handleCompressedBlob(blob, image, outputFormat, width, height, Math.round(q * 100), resolve, reject);
+                } else {
+                    // Adjust quality based on size difference
+                    const ratio = targetSize / blob.size;
+                    quality = Math.max(0.1, q * Math.sqrt(ratio));
+                    tryCompress(quality);
+                }
+            }, outputFormat, q);
+        };
+        
+        tryCompress(quality);
+    }
+
+    handleCompressedBlob(blob, image, outputFormat, width, height, quality, resolve, reject) {
+        if (!blob) {
+            reject(new Error('Failed to compress image'));
+            return;
+        }
+
+        const compressed = {
+            ...image,
+            compressed: {
+                blob,
+                url: URL.createObjectURL(blob),
+                size: blob.size,
+                width,
+                height,
+                format: outputFormat,
+                quality: quality
+            }
+        };
+
+        resolve(compressed);
     }
 
     calculateDimensions(originalWidth, originalHeight) {
