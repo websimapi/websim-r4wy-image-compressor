@@ -8,7 +8,7 @@ class ImageCompressor {
             targetSize: 500,
             maxWidth: 1920,
             maxHeight: 1080,
-            outputFormat: 'original',
+            outputFormat: 'webp',
             maintainAspect: true
         };
         
@@ -160,7 +160,7 @@ class ImageCompressor {
         document.getElementById('targetSize').value = 500;
         document.getElementById('maxWidth').value = 1920;
         document.getElementById('maxHeight').value = 1080;
-        document.getElementById('outputFormat').value = 'original';
+        document.getElementById('outputFormat').value = 'webp';
         document.getElementById('maintainAspect').checked = true;
         
         this.updateQualityDisplay();
@@ -202,6 +202,34 @@ class ImageCompressor {
         this.showResults();
     }
 
+    getOutputFormat(originalType) {
+        if (this.settings.outputFormat === 'original') {
+            return originalType;
+        }
+        
+        const formatMap = {
+            'jpeg': 'image/jpeg',
+            'png': 'image/png',
+            'webp': 'image/webp'
+        };
+        
+        return formatMap[this.settings.outputFormat] || originalType;
+    }
+
+    getCompressionQuality(image) {
+        if (this.settings.mode === 'quality') {
+            return this.settings.quality;
+        } else if (this.settings.mode === 'size') {
+            // Estimate quality based on target size
+            const targetSizeKB = this.settings.targetSize;
+            const originalSizeKB = image.size / 1024;
+            const ratio = targetSizeKB / originalSizeKB;
+            return Math.max(0.1, Math.min(1, ratio * 0.8));
+        }
+        
+        return this.settings.quality;
+    }
+
     async compressImage(image) {
         return new Promise((resolve, reject) => {
             const canvas = document.createElement('canvas');
@@ -217,8 +245,13 @@ class ImageCompressor {
                     
                     ctx.drawImage(img, 0, 0, width, height);
                     
-                    const outputFormat = this.getOutputFormat(image.type);
+                    let outputFormat = this.getOutputFormat(image.type);
                     const quality = this.getCompressionQuality(image);
+                    
+                    // For PNG files with quality compression, convert to WebP or JPEG for better compression
+                    if (image.type === 'image/png' && this.settings.mode === 'quality' && this.settings.outputFormat === 'original') {
+                        outputFormat = 'image/webp';
+                    }
                     
                     canvas.toBlob((blob) => {
                         if (!blob) {
@@ -277,34 +310,6 @@ class ImageCompressor {
         }
 
         return { width: Math.round(width), height: Math.round(height) };
-    }
-
-    getOutputFormat(originalType) {
-        if (this.settings.outputFormat === 'original') {
-            return originalType;
-        }
-        
-        const formatMap = {
-            'jpeg': 'image/jpeg',
-            'png': 'image/png',
-            'webp': 'image/webp'
-        };
-        
-        return formatMap[this.settings.outputFormat] || originalType;
-    }
-
-    getCompressionQuality(image) {
-        if (this.settings.mode === 'quality') {
-            return this.settings.quality;
-        } else if (this.settings.mode === 'size') {
-            // Estimate quality based on target size
-            const targetSizeKB = this.settings.targetSize;
-            const originalSizeKB = image.size / 1024;
-            const ratio = targetSizeKB / originalSizeKB;
-            return Math.max(0.1, Math.min(1, ratio * 0.8));
-        }
-        
-        return this.settings.quality;
     }
 
     showProgressSection() {
@@ -378,10 +383,13 @@ class ImageCompressor {
                 </div>
                 ${image.compressed ? `
                     <button class="btn btn-primary" onclick="imageCompressor.downloadImage(${index})">
-                        📥 Download
+                        
+                        Download
                     </button>
                 ` : `
-                    <div class="text-error">❌ Error: ${image.error || 'Processing failed'}</div>
+                    <div class="text-error">
+                        Error: ${image.error || 'Processing failed'}
+                    </div>
                 `}
             </div>
         `;
@@ -464,4 +472,3 @@ function preventDefaults(e) {
     e.preventDefault();
     e.stopPropagation();
 }
-
